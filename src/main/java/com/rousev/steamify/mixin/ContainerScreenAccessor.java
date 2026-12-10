@@ -1,8 +1,8 @@
 package com.rousev.steamify.mixin;
 
+import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.inventory.ContainerInput;
-import net.minecraft.world.inventory.Slot;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -16,10 +16,10 @@ public interface ContainerScreenAccessor {
     @Accessor
     int getTopPos();
 
-    @Accessor("hoveredSlot")
-    @Nullable Slot steamify$hoveredSlot();
+    @Invoker("getHoveredSlot")
+    @Nullable SlotWidget steamify$hoveredSlot();
 
     // Through the screen so creative sends creative packets
     @Invoker("slotClicked")
-    void steamify$slotClicked(Slot slot, int slotId, int buttonNum, ContainerInput input);
+    void steamify$slotClicked(SlotWidget slot, int slotId, int buttonNum, ContainerInput input);
 }

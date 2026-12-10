@@ -5,7 +5,7 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.gui.GuiPipeline
 import net.minecraft.client.resources.language.I18n
 import net.minecraft.resources.Identifier
 import net.minecraft.client.gui.components.Button
@@ -458,9 +458,9 @@ class ProfileButton(private val screen: Screen) :
     Button.Plain(0, 0, 20, 20, Component.translatable("steamify.profiles.title"), { Minecraft.getInstance().gui.setScreen(ProfilesScreen { screen }) }, { it.get() }) {
     private var shown: String? = null
 
-    override fun extractContents(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
+    override fun extractContents(g: GuiGraphicsExtractor) {
         extractDefaultSprite(g)
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, ICON, x + 2, y + 2, 16, 16)
+        g.blitSprite(GuiPipeline.TEXTURED, ICON, x + 2, y + 2, 16, 16)
         val name = Profiles.active.name
         if (name != shown) {
             shown = name

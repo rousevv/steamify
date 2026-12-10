@@ -33,10 +33,10 @@ abstract class ControllingKeyEntryMixin {
     }
 
     @Inject(method = "extractContent", at = @At("TAIL"))
-    private void steamify$draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a, CallbackInfo ci) {
+    private void steamify$draw(GuiGraphicsExtractor graphics, boolean hovered, CallbackInfo ci) {
         steamify$pad.setMessage(Bindings.label(key));
         steamify$pad.setPosition(btnChangeKeyBinding.getX() - 70, btnChangeKeyBinding.getY());
-        steamify$pad.extractRenderState(graphics, mouseX, mouseY, a);
+        steamify$pad.extractRenderState(graphics);
     }
 
     @Inject(method = "children", at = @At("RETURN"), cancellable = true)

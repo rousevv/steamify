@@ -32,7 +32,7 @@ object MenuPad {
 
     // Focusing a text box would pop the keyboard up just by passing over it. Labels take focus only for screen
     // readers, and focusing one scrolls its list back to it
-    private fun pressable(w: AbstractWidget) = w.visible && w !is AbstractStringWidget && !Keyboard.typing.get(w.javaClass)
+    private fun pressable(w: AbstractWidget) = w.isVisible && w !is AbstractStringWidget && !Keyboard.typing.get(w.javaClass)
 
     // Greyed-out buttons stay in, so the rows don't shift as they enable
     private fun targets(screen: Screen): List<Target> {

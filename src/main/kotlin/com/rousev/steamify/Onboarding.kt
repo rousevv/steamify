@@ -121,8 +121,8 @@ class OnboardingScreen(private val last: Screen?) : Screen(Component.translatabl
         }
     }
 
-    override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
-        super.extractRenderState(g, mouseX, mouseY, a)
+    override fun extractRenderState(g: GuiGraphicsExtractor) {
+        super.extractRenderState(g)
         g.centeredText(font, title, width / 2, 8, -1)
         val text = when (page) {
             GYRO if !Steamify.hasGyro() -> "steamify.onboard.gyro.none"

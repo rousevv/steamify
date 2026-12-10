@@ -1,6 +1,5 @@
 package com.rousev.steamify
 
-import net.minecraft.client.DeltaTracker
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -270,7 +269,7 @@ object QuickMenus {
     private const val RADIUS = 48
     private const val CELL = HotbarPad.STRIDE + 2 // a slot with its outline
 
-    fun render(g: GuiGraphicsExtractor, @Suppress("UNUSED_PARAMETER") delta: DeltaTracker) {
+    fun render(g: GuiGraphicsExtractor) {
         val m = current() ?: return
         if (mc.gui.screen() != null) return
         val entries = m.used()

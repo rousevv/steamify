@@ -1,9 +1,8 @@
 package com.rousev.steamify
 
-import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.gui.GuiPipeline
 import net.minecraft.resources.Identifier
 import net.minecraft.client.gui.screens.ChatScreen
 import com.rousev.steamify.mixin.ChatComponentAccessor
@@ -91,7 +90,7 @@ object HotbarPad {
         return !Settings[Flag.HOTBAR_STRIP] && Settings.gridSpot != GridSpot.CENTER && !player.isSpectator
     }
 
-    fun render(g: GuiGraphicsExtractor, @Suppress("UNUSED_PARAMETER") delta: DeltaTracker) {
+    fun render(g: GuiGraphicsExtractor) {
         val player = mc.player ?: return
         val inCorner = replacesHotbar()
         if (!inCorner && (!shown || mc.gui.screen() != null)) return
@@ -142,7 +141,7 @@ object HotbarPad {
     private val TOTEM = Identifier.withDefaultNamespace("textures/item/totem_of_undying.png")
 
     private fun totem(g: GuiGraphicsExtractor, x: Int, y: Int) =
-        g.blit(RenderPipelines.GUI_TEXTURED, TOTEM, x, y, 0f, 0f, 16, 16, 16, 16)
+        g.blit(GuiPipeline.TEXTURED, TOTEM, x, y, 0f, 0f, 16, 16, 16, 16)
 
     /**
      * For the setup guide: the hotbar where the settings put it, the left pad picking slots when [live].
@@ -175,9 +174,9 @@ object HotbarPad {
 
     private fun vanillaHotbar(g: GuiGraphicsExtractor, screenWidth: Int, screenHeight: Int) {
         val x = screenWidth / 2 - 91
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR, x, screenHeight - 22, 182, 22)
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, SELECTION, x - 1 + previewSlot * 20, screenHeight - 23, 24, 23)
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, OFFHAND, x - 29, screenHeight - 23, 29, 24)
+        g.blitSprite(GuiPipeline.TEXTURED, HOTBAR, x, screenHeight - 22, 182, 22)
+        g.blitSprite(GuiPipeline.TEXTURED, SELECTION, x - 1 + previewSlot * 20, screenHeight - 23, 24, 23)
+        g.blitSprite(GuiPipeline.TEXTURED, OFFHAND, x - 29, screenHeight - 23, 29, 24)
         totem(g, x - 26, screenHeight - 19)
     }
 
@@ -194,8 +193,8 @@ object HotbarPad {
     // Vanilla's 24x23 frame has no bottom edge (the screen edge hides it under the strip), so its last light row
     // is repeated and a black line added
     internal fun selection(g: GuiGraphicsExtractor, x: Int, y: Int) {
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, SELECTION, 24, 23, 0, 0, x, y, 24, 22)
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, SELECTION, 24, 23, 0, 21, x, y + 22, 24, 1)
+        g.blitSprite(GuiPipeline.TEXTURED, SELECTION, 24, 23, 0, 0, x, y, 24, 22)
+        g.blitSprite(GuiPipeline.TEXTURED, SELECTION, 24, 23, 0, 21, x, y + 22, 24, 1)
         g.fill(x, y + 23, x + 24, y + 24, 0xFF000000.toInt())
     }
 
@@ -211,7 +210,7 @@ object HotbarPad {
         for (i in 0 until perSide * perSide) {
             val cellX = x + 1 + i % perSide * STRIDE
             val cellY = y + 1 + i / perSide * STRIDE
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR, 182, 22, 1 + STRIDE, 1, cellX, cellY, STRIDE, STRIDE)
+            g.blitSprite(GuiPipeline.TEXTURED, HOTBAR, 182, 22, 1 + STRIDE, 1, cellX, cellY, STRIDE, STRIDE)
         }
     }
 

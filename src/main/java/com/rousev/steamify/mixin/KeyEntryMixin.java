@@ -32,11 +32,11 @@ abstract class KeyEntryMixin {
     }
 
     @Inject(method = "extractContent", at = @At("TAIL"))
-    private void steamify$draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a, CallbackInfo ci) {
+    private void steamify$draw(GuiGraphicsExtractor graphics, boolean hovered, CallbackInfo ci) {
         steamify$pad.setMessage(Bindings.label(key));
         // 70 clears the yellow duplicate stripe vanilla draws left of the keyboard button
         steamify$pad.setPosition(changeButton.getX() - 70, changeButton.getY());
-        steamify$pad.extractRenderState(graphics, mouseX, mouseY, a);
+        steamify$pad.extractRenderState(graphics);
     }
 
     @Inject(method = "children", at = @At("RETURN"), cancellable = true)

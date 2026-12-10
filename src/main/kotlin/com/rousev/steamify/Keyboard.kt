@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.MultiLineEditBox
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
-import com.rousev.steamify.mixin.SignEditScreenInvoker
+import net.minecraft.client.gui.screens.inventory.BookEditScreen
 import com.rousev.steamify.mixin.TextInputManagerAccessor
 import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.gui.components.events.ContainerEventHandler
@@ -113,8 +115,8 @@ object Keyboard {
         build(l)
         Settings.setCurrentLayout(l.code)
     }
-    private var field: Any? = null // the focused text box, or a screen that takes typing itself (signs)
-    private var hidden = false
+    private var field: Any? = null // the focused text box
+    private var hiddenFrom: Any? = null // the box B hid it from; refocusing that box keeps it hidden
     private var shift = false
     private var selRow = 1
     private var selCol = 0
@@ -154,7 +156,7 @@ object Keyboard {
                     // Tapping the box it was hidden from brings it back; another box already does, as focus moves
                     val screen = mc.gui.screen() ?: return
                     val field = target(screen) ?: return
-                    if (field.contains(x * screen.width, y * screen.height)) hidden = false
+                    if (field.contains(x * screen.width, y * screen.height)) show()
                     return
                 }
                 fingers[finger] = x to y
@@ -195,7 +197,6 @@ object Keyboard {
         val f: Any? = screen?.let { (Minecraft.getInstance().textInputManager() as TextInputManagerAccessor).`steamify$owner`() ?: modField(it) }
         if (f !== field) {
             field = f
-            hidden = false
             shift = false
             selShown = false
             if (f != null) {
@@ -203,13 +204,40 @@ object Keyboard {
                 build(Settings.currentLayout())
             }
         }
-        return f != null && !hidden && Steamify.usingController
+        return f != null && hideKey(screen, f) !== hiddenFrom && Steamify.usingController
+    }
+
+    // A sign's lines are separate boxes, so hiding it on one hides it for the whole sign
+    private fun hideKey(screen: Screen?, f: Any?) = if (screen is AbstractSignEditScreen) screen else f
+
+    /** A brings it back on the box it was hidden from. */
+    fun reopen(): Boolean {
+        if (field == null || hideKey(mc.gui.screen(), field) !== hiddenFrom) return false
+        show()
+        return true
+    }
+
+    /** So does clicking that box. */
+    @JvmStatic
+    fun clicked() {
+        val screen = mc.gui.screen() ?: return
+        val box = target(screen) ?: return
+        val x = mc.mouseHandler.getScaledXPos(mc.window).toFloat()
+        val y = mc.mouseHandler.getScaledYPos(mc.window).toFloat()
+        if (hiddenFrom != null && box.contains(x, y)) show()
+    }
+
+    // The press that brought it back mustn't also type
+    private fun show() {
+        hiddenFrom = null
+        selShown = false
+        for (i in prev.indices) prev[i] = Steamify.down(i)
     }
 
     // Text boxes of mods that skip Minecraft's text input, like Scholar's book pages
     private fun modField(root: ContainerEventHandler): AbstractWidget? {
         for (child: GuiEventListener in root.children()) {
-            if (child is AbstractWidget && child.isFocused && child.visible && modTyping.get(child.javaClass)) return child
+            if (child is AbstractWidget && child.isFocused && child.isVisible && modTyping.get(child.javaClass)) return child
             if (child is ContainerEventHandler) modField(child)?.let { return it }
         }
         return null
@@ -247,7 +275,7 @@ object Keyboard {
         }
         if (edge(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) if (picking) build(layout) else switchLayout()
         // B leaves the picker first, then hides the keyboard
-        if (edge(SDL_GAMEPAD_BUTTON_EAST)) if (picking) build(layout) else hidden = true
+        if (edge(SDL_GAMEPAD_BUTTON_EAST)) if (picking) build(layout) else hiddenFrom = hideKey(mc.gui.screen(), field)
 
         val stickX = Steamify.stick(SDL_GAMEPAD_AXIS_LEFTX)
         val stickY = Steamify.stick(SDL_GAMEPAD_AXIS_LEFTY)
@@ -256,10 +284,22 @@ object Keyboard {
         val stickDown = stickY > 0.5f && vertical
         val stickLeft = stickX < -0.5f && !vertical
         val stickRight = stickX > 0.5f && !vertical
-        if (repeating(SDL_GAMEPAD_BUTTON_DPAD_UP, now, stickUp)) navigate { moveRow(-1) }
-        if (repeating(SDL_GAMEPAD_BUTTON_DPAD_DOWN, now, stickDown)) navigate { moveRow(1) }
-        if (repeating(SDL_GAMEPAD_BUTTON_DPAD_LEFT, now, stickLeft)) navigate { selCol = (selCol - 1).mod(rows[selRow].size) }
-        if (repeating(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, now, stickRight)) navigate { selCol = (selCol + 1).mod(rows[selRow].size) }
+        // In signs and books the d-pad moves the text cursor between lines; the stick still picks keys
+        val lines = mc.gui.screen() is AbstractSignEditScreen || field is MultiLineEditBox
+        if (lines) {
+            if (repeating(SDL_GAMEPAD_BUTTON_DPAD_UP, now)) Steamify.tapKey(InputConstants.KEY_UP)
+            if (repeating(SDL_GAMEPAD_BUTTON_DPAD_DOWN, now)) Steamify.tapKey(InputConstants.KEY_DOWN)
+            if (repeating(SDL_GAMEPAD_BUTTON_DPAD_LEFT, now)) Steamify.tapKey(InputConstants.KEY_LEFT)
+            if (repeating(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, now)) Steamify.tapKey(InputConstants.KEY_RIGHT)
+        }
+        val up = if (lines) repeatWhile(STICK_UP, stickUp, now) else repeating(SDL_GAMEPAD_BUTTON_DPAD_UP, now, stickUp)
+        val down = if (lines) repeatWhile(STICK_DOWN, stickDown, now) else repeating(SDL_GAMEPAD_BUTTON_DPAD_DOWN, now, stickDown)
+        val left = if (lines) repeatWhile(STICK_LEFT, stickLeft, now) else repeating(SDL_GAMEPAD_BUTTON_DPAD_LEFT, now, stickLeft)
+        val right = if (lines) repeatWhile(STICK_RIGHT, stickRight, now) else repeating(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, now, stickRight)
+        if (up) navigate { moveRow(-1) }
+        if (down) navigate { moveRow(1) }
+        if (left) navigate { selCol = (selCol - 1).mod(rows[selRow].size) }
+        if (right) navigate { selCol = (selCol + 1).mod(rows[selRow].size) }
 
         for (i in prev.indices) prev[i] = Steamify.down(i)
     }
@@ -267,15 +307,23 @@ object Keyboard {
     private fun edge(i: Int) = Steamify.down(i) && !prev[i]
 
     // Fires on press, then repeats while held
-    private fun repeating(i: Int, now: Long, alsoHeld: Boolean = false): Boolean {
-        if (!Steamify.down(i) && !alsoHeld) {
-            repeatAt.remove(i)
+    private fun repeating(i: Int, now: Long, alsoHeld: Boolean = false) = repeatWhile(i, Steamify.down(i) || alsoHeld, now)
+
+    // Stick directions repeat on their own when the d-pad does something else
+    private const val STICK_UP = -1
+    private const val STICK_DOWN = -2
+    private const val STICK_LEFT = -3
+    private const val STICK_RIGHT = -4
+
+    private fun repeatWhile(id: Int, held: Boolean, now: Long): Boolean {
+        if (!held) {
+            repeatAt.remove(id)
             return false
         }
-        val next = repeatAt[i]
+        val next = repeatAt[id]
         return when {
-            next == null -> { repeatAt[i] = now + REPEAT_DELAY_NS; true }
-            now >= next -> { repeatAt[i] = now + REPEAT_RATE_NS; true }
+            next == null -> { repeatAt[id] = now + REPEAT_DELAY_NS; true }
+            now >= next -> { repeatAt[id] = now + REPEAT_RATE_NS; true }
             else -> false
         }
     }
@@ -336,13 +384,16 @@ object Keyboard {
         else "X bksp  Y space  LB shift  View tab  Menu enter  B hide"
 
     // What's being typed into, which the keyboard mustn't cover
-    private fun target(screen: Screen): Rect? = when (val f = field) {
-        is AbstractWidget -> Rect(f.x, f.y, f.right, f.bottom)
-        // About 100px wide at the default sign text scale
-        is AbstractSignEditScreen -> (f as SignEditScreenInvoker).`steamify$signY`().toInt().let { y ->
-            Rect(screen.width / 2 - 50, y - 25, screen.width / 2 + 50, y + 25)
+    private fun target(screen: Screen): Rect? = when {
+        // Every line, not just the one being typed on
+        screen is AbstractSignEditScreen -> screen.children().filterIsInstance<EditBox>().takeIf { it.isNotEmpty() }?.let { lines ->
+            Rect(lines.minOf { it.x }, lines.minOf { it.y }, lines.maxOf { it.right }, lines.maxOf { it.bottom })
         }
-        else -> null
+        // The whole book with its page turners, drawn 2px from the top
+        screen is BookEditScreen -> ((screen.width - BookEditScreen.IMAGE_WIDTH) / 2).let { x ->
+            Rect(x, 2, x + BookEditScreen.IMAGE_WIDTH, 2 + BookEditScreen.IMAGE_HEIGHT)
+        }
+        else -> (field as? AbstractWidget)?.let { Rect(it.x, it.y, it.right, it.bottom) }
     }
 
     private const val GAP = 4

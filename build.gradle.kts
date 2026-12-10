@@ -1,5 +1,5 @@
 plugins {
-    id("net.fabricmc.fabric-loom") version "1.19.3"
+    id("net.fabricmc.fabric-loom") version "1.20.1"
     kotlin("jvm") version "2.4.21"
 }
 

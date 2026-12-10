@@ -1,6 +1,5 @@
 package com.rousev.steamify
 
-import net.minecraft.client.DeltaTracker
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Options
@@ -8,7 +7,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.gui.GuiPipeline
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.BlockItem
@@ -21,7 +20,7 @@ object BindsHud {
     private const val ROW_HEIGHT = 14
     private const val BADGE_HEIGHT = 11
 
-    fun render(g: GuiGraphicsExtractor, @Suppress("UNUSED_PARAMETER") delta: DeltaTracker) {
+    fun render(g: GuiGraphicsExtractor) {
         val mc = Minecraft.getInstance()
         val player = mc.player ?: return
         if (!Settings[Flag.SHOW_BINDS] || !Steamify.controllerInHand() || mc.gui.screen() != null || player.isSpectator) return
@@ -80,7 +79,7 @@ object BindsHud {
                 val name = Bindings.name(listOf(input))
                 val width = maxOf(BADGE_HEIGHT, font.width(name) + 5)
                 x -= width
-                g.blitSprite(RenderPipelines.GUI_TEXTURED, BUTTON, x, y, width, BADGE_HEIGHT)
+                g.blitSprite(GuiPipeline.TEXTURED, BUTTON, x, y, width, BADGE_HEIGHT)
                 g.text(font, name, x + (width - font.width(name) + 1) / 2, y + 2, -1, false)
                 x -= 2
             }

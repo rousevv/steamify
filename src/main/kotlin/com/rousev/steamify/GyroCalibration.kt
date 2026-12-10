@@ -87,8 +87,8 @@ class GyroCalibrationScreen(private val last: Screen?) : Screen(Component.transl
 
     override fun repositionElements() = layout.arrangeElements()
 
-    override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
-        super.extractRenderState(g, mouseX, mouseY, a)
+    override fun extractRenderState(g: GuiGraphicsExtractor) {
+        super.extractRenderState(g)
         val centerX = width / 2
         val centerY = height / 2
         val (line, color) = when {

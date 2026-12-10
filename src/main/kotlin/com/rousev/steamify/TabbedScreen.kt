@@ -11,7 +11,7 @@ import net.minecraft.client.gui.navigation.ScreenRectangle
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.options.OptionsSubScreen
 import net.minecraft.client.input.KeyEvent
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.gui.GuiPipeline
 import net.minecraft.network.chat.Component
 import net.minecraft.client.gui.components.AbstractWidget
 import java.util.function.Consumer
@@ -37,8 +37,7 @@ abstract class TabbedScreen(last: Screen, title: Component, private val tab: Int
     private var shown = false
 
     // The options list below is the content, not the tab
-    private class Blank(val index: Int, private val title: Component) : Tab {
-        override fun getTabTitle() = title
+    private class Blank(val index: Int) : Tab {
         override fun getTabExtraNarration(): Component = Component.empty()
         override fun visitChildren(consumer: Consumer<AbstractWidget>) {}
         override fun doLayout(rect: ScreenRectangle) {}
@@ -53,7 +52,7 @@ abstract class TabbedScreen(last: Screen, title: Component, private val tab: Int
     }
 
     override fun addTitle() {
-        val b = MenuTabBar.builder(manager, width).addTabs(*tabs.mapIndexed { i, t -> Blank(i, t) }.toTypedArray()).build()
+        val b = tabs.foldIndexed(MenuTabBar.builder(manager, width)) { i, builder, t -> builder.addTab(t, Blank(i)) }.build()
         bar = null // selecting the starting tab isn't a switch
         b.selectTab(tab, false)
         bar = b
@@ -90,7 +89,7 @@ abstract class TabbedScreen(last: Screen, title: Component, private val tab: Int
     override fun keyPressed(event: KeyEvent) = bar?.keyPressed(event) == true || super.keyPressed(event)
 
     override fun extractMenuBackground(graphics: GuiGraphicsExtractor) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, HEADER, 0, 0, 0f, 0f, width, layout.headerHeight, 16, 16)
+        graphics.blit(GuiPipeline.TEXTURED, HEADER, 0, 0, 0f, 0f, width, layout.headerHeight, 16, 16)
         extractMenuBackground(graphics, 0, layout.headerHeight, width, height)
     }
 

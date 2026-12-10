@@ -1,9 +1,13 @@
 package com.rousev.steamify
 
 import com.mojang.blaze3d.platform.InputConstants
+import com.rousev.steamify.mixin.MouseHandlerAccessor
+import net.minecraft.client.DeltaTracker
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.fabricmc.api.ClientModInitializer
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonInfo
 import net.minecraft.client.gui.screens.Screen
@@ -13,6 +17,8 @@ import net.minecraft.client.gui.screens.ConfirmScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen
 import net.minecraft.client.gui.components.EditBox
+import com.rousev.steamify.api.ScreenDriver
+import com.rousev.steamify.api.SteamifyApi
 import com.rousev.steamify.mixin.ContainerScreenAccessor
 import com.rousev.steamify.mixin.KeyMappingAccessor
 import org.lwjgl.BufferUtils
@@ -89,6 +95,7 @@ object Steamify : ClientModInitializer {
     private const val EDGE_HYSTERESIS = 5 // percent
     // The contact point shifts as a thumb lands and rolls off; motion this close to touch or lift is noise
     private const val TOUCH_SETTLE_NS = 40_000_000L
+    private const val FLING_WINDOW_NS = 50_000_000L
 
     /** MC's moveVector convention: x = left, y = forward. */
     @JvmField var moveX = 0f
@@ -128,7 +135,7 @@ object Steamify : ClientModInitializer {
         var wheelAcc = 0.0
         var spinning = false // edge spin: holding the speed the finger reached the rim with
         var spinSpeed = 0.0
-        val history = ArrayDeque<DoubleArray>() // (nanos, vx, vy) to pick a release velocity from before the lift
+        val history = ArrayDeque<DoubleArray>() // (nanos, vx, vy, dt) to pick a release velocity from before the lift
         var vx = 0.0 // trackball velocity, pad widths per second
         var vy = 0.0
         val pending = ArrayDeque<Pair<Long, Float>>() // scroll motion held back until it's clearly not a lift
@@ -191,7 +198,7 @@ object Steamify : ClientModInitializer {
     private fun press(key: InputConstants.Key, down: Boolean, mods: Int = 0) = synthetic {
         val action = if (down) 1 else 0
         if (key.type == InputConstants.Type.MOUSE) mc.mouseHandler.onButton(window(), MouseButtonInfo(key.value, mods), action)
-        else mc.keyboardHandler.keyPress(window(), action, KeyEvent(key.value, keycodes[key.value] ?: 0, mods))
+        else mc.keyboardHandler.keyPress(window(), action, KeyEvent(key.value, keycodes[key.value] ?: 0, mods, false))
     }
 
     /** Cleared by real keyboard input. Decides whether the on-screen keyboard shows. */
@@ -530,7 +537,10 @@ object Steamify : ClientModInitializer {
             // Real wheel notches through MC's mouse handler, so zoom mods and anything else listening see a mouse
             Bindings.scrollUp -> if (down) scroll(1.0)
             Bindings.scrollDown -> if (down) scroll(-1.0)
-            Bindings.dropStack -> mc.player?.let { p -> if (down && !p.isSpectator) mc.gameMode?.dropItem(p, true) }
+            Bindings.dropStack -> {
+                droppingFrom = -1
+                if (down) mc.player?.let(::dropStack)
+            }
             else -> {
                 val key = InputConstants.getKey(m.saveString())
                 if (key != InputConstants.UNKNOWN) press(key, down)
@@ -559,7 +569,7 @@ object Steamify : ClientModInitializer {
         }
         val bar = screen.children().firstOrNull { it is TabNavigationBar } as? TabNavigationBar ?: return false
         val mods = InputConstants.MOD_CONTROL or InputConstants.MOD_SUPER or if (dir < 0) InputConstants.MOD_SHIFT else 0
-        return bar.keyPressed(KeyEvent(InputConstants.KEY_TAB, 0, mods))
+        return bar.keyPressed(KeyEvent(InputConstants.KEY_TAB, 0, mods, false))
     }
 
     // Vanilla's switcher is keyboard driven: F4 cycles, releasing F3 applies. Feeding it those keys reuses its own
@@ -583,14 +593,31 @@ object Steamify : ClientModInitializer {
     private var xClicked = false // X sent a shift-click outside inventories, so its release must follow
     private var padPressed = false // left pad click went to MenuPad, so its release must not click
     private var ltPad = false // same for LT
+    private var escapeDown = false // B went to Escape, not to a screen driver
+
+    private fun drive(action: ScreenDriver.(Screen) -> Boolean): Boolean {
+        val screen = mc.gui.screen() ?: return false
+        return SteamifyApi.driver(screen)?.action(screen) == true
+    }
+
+    // Before the menu layout sees them, so a driven screen's own action for X or a bumper wins
+    private val drivenButtons = intArrayOf(SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_BACK)
+
+    private fun driveButtons(screen: Screen) {
+        val driver = SteamifyApi.driver(screen) ?: return
+        for (b in drivenButtons) if (pressedNow[b] && !swallowed[b] && driver.press(screen, b)) swallowed[b] = true
+    }
     private val menu = listOf(
         Bind(one(SDL_GAMEPAD_BUTTON_SOUTH, Bindings.RT)) {
             if (it) {
                 // Remember what was pressed so the release matches even if the mode flips meanwhile
                 aKey = when {
                     mc.gui.screen() is GameModeSwitcherScreen -> { selectGameMode(); null }
+                    Keyboard.reopen() -> null
                     // Left pad highlight wins over the cursor, same as a pad click
                     MenuPad.activate() -> null
+                    focusMode && drive { activate(it) } -> null
                     focusMode && mc.gui.screen() !is AbstractContainerScreen<*> -> enter
                     else -> leftClick
                 }
@@ -637,7 +664,11 @@ object Steamify : ClientModInitializer {
                 }
             }
         },
-        Bind(one(SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_START)) { press(escape, it) },
+        Bind(one(SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_START)) {
+            if (it) escapeDown = !drive { back(it) }
+            if (escapeDown) press(escape, it)
+            if (!it) escapeDown = false
+        },
         Bind(one(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) { if (it && !switchTab(-1)) scroll(1.0) },
         Bind(one(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) { if (it && !switchTab(1)) scroll(-1.0) },
         // Whatever opened the inventory closes it; container screens match keyInventory themselves
@@ -682,19 +713,25 @@ object Steamify : ClientModInitializer {
         Profiles.load()
         // A corner grid stands in for the strip, the rest of the HUD (health, food, xp) stays
         HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR) { vanilla ->
-            HudElement { g, d -> if (!HotbarPad.replacesHotbar()) vanilla.extractRenderState(g, d) }
+            object : HudElement {
+                override fun update(delta: DeltaTracker) = vanilla.update(delta)
+                override fun extractRenderState(g: GuiGraphicsExtractor) { if (!HotbarPad.replacesHotbar()) vanilla.extractRenderState(g) }
+            }
         }
         // ...and what sat on top of the strip drops into its place instead of floating over a gap
         for (id in listOf(VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR,
             VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH, VanillaHudElements.INFO_BAR,
             VanillaHudElements.EXPERIENCE_LEVEL, VanillaHudElements.INFO_BAR_FOREGROUND, VanillaHudElements.HELD_ITEM_TOOLTIP)) {
             HudElementRegistry.replaceElement(id) { vanilla ->
-                HudElement { g, d ->
-                    if (!HotbarPad.replacesHotbar()) return@HudElement vanilla.extractRenderState(g, d)
-                    g.pose().pushMatrix()
-                    g.pose().translate(0f, HOTBAR_HEIGHT)
-                    vanilla.extractRenderState(g, d)
-                    g.pose().popMatrix()
+                object : HudElement {
+                    override fun update(delta: DeltaTracker) = vanilla.update(delta)
+                    override fun extractRenderState(g: GuiGraphicsExtractor) {
+                        if (!HotbarPad.replacesHotbar()) return vanilla.extractRenderState(g)
+                        g.pose().pushMatrix()
+                        g.pose().translate(0f, HOTBAR_HEIGHT)
+                        vanilla.extractRenderState(g)
+                        g.pose().popMatrix()
+                    }
                 }
             }
         }
@@ -706,7 +743,12 @@ object Steamify : ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register { Macros.tick() }
         ClientPlayerBlockBreakEvents.AFTER.register { _, _, _, _ -> haptic(Haptic.BLOCK_BREAK, left = false, right = true, ms = 40) }
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-            ScreenEvents.afterExtract(screen).register { s, g, _, _, _ ->
+            ScreenEvents.afterExtract(screen).register { s, g ->
+                if (s is KeyBindsScreen) {
+                    // Steamify binds count as changes too, and they can change without vanilla noticing
+                    s.updateResetAllButton()
+                    ActionSets.editingHeader()?.let { g.text(mc.font, it, 4, 4, 0xFFFFD040.toInt()) }
+                }
                 MenuPad.render(s, g)
                 Keyboard.render(s, g)
                 if (s !is OnboardingScreen) BindsHud.menu(s, g)
@@ -853,7 +895,10 @@ object Steamify : ClientModInitializer {
             inMenu -> driveMenu(screen, now)
             else -> {
                 stepQueued(now)
-                driveMappings(mappings(), now)
+                // Binds already down can still let go
+                val playing = if (SteamifyApi.gameplayBlocked()) mappings().filter { it == Bindings.pause || gameDown[it]?.down == true } else mappings()
+                driveMappings(playing, now)
+                keepDropping()
             }
         }
 
@@ -865,7 +910,7 @@ object Steamify : ClientModInitializer {
         WorldHaptics.update(now)
 
         // An open quick menu's source picks in it instead of doing its usual job, and so does a source a menu is on
-        val onUse = if (inMenu) emptyMap() else QuickMenus.onUse(place(), ActionSets.active)
+        val onUse = if (inMenu || SteamifyApi.gameplayBlocked()) emptyMap() else QuickMenus.onUse(place(), ActionSets.active)
         if (!inMenu) QuickMenus.followUse(onUse) { position(it) }?.let(::runEntry)
         val menuSource = if (inMenu) -1 else QuickMenus.source()
         if (menuSource >= 0) QuickMenus.update(position(menuSource), menuClicked)?.let(::runEntry)
@@ -890,16 +935,16 @@ object Steamify : ClientModInitializer {
         if (keyboardUp) return Keyboard.update(now)
         if (inMenu && lookTest == null) return menuPointer(screen, rightX, rightY, now, dt)
 
-        if (lookTest == null && LEFT_STICK !in taken) {
+        if (lookTest == null && LEFT_STICK !in taken && !SteamifyApi.gameplayBlocked()) {
             moveX = -stick(SDL_GAMEPAD_AXIS_LEFTX)
             moveY = -stick(SDL_GAMEPAD_AXIS_LEFTY)
         }
         val (yaw, pitch) = lookTurn(rightX, rightY, gyroYawTurn, gyroPitchTurn, gyroWasOn, RIGHT_STICK !in taken, lookTest != null, dt)
         // turn() multiplies by 0.15 to get degrees
         if (lookTest != null) return lookTest.look(yaw, pitch)
-        if (yaw != 0.0 || pitch != 0.0) turnPlayer(yaw / 0.15, pitch / 0.15)
+        if ((yaw != 0.0 || pitch != 0.0) && !SteamifyApi.lookBlocked()) turnPlayer(yaw / 0.15, pitch / 0.15)
 
-        if (hotbarPadOn && LEFT_PAD !in taken) HotbarPad.update(now) else HotbarPad.idle()
+        if (hotbarPadOn && LEFT_PAD !in taken && !SteamifyApi.gameplayBlocked()) HotbarPad.update(now) else HotbarPad.idle()
     }
 
     // The tutorial's "Look around" tip only clears on mouse movement otherwise
@@ -1029,6 +1074,7 @@ object Steamify : ClientModInitializer {
     }
 
     private fun driveMenu(screen: Screen, now: Long) {
+        driveButtons(screen)
         // Menu sets' binds win over the built-in menu layout on the buttons they use
         val setMappings = ActionSets.overridden()
         val claimed = ActionSets.active.flatMapTo(HashSet()) { s -> s.binds.values.flatten().flatMap { it.combo } }
@@ -1045,6 +1091,19 @@ object Steamify : ClientModInitializer {
                 else -> emptyList()
             }
         }
+    }
+
+    private var droppingFrom = -1 // hotbar slot a held drop-stack last dropped, -1 when it's let go
+
+    private fun dropStack(p: LocalPlayer) {
+        droppingFrom = p.inventory.selectedSlot
+        if (!p.isSpectator) mc.gameMode?.dropItem(p, true)
+    }
+
+    // Held, it empties every slot the selection moves onto, so a sweep across the hotbar drops all of it
+    private fun keepDropping() {
+        val p = mc.player ?: return
+        if (droppingFrom >= 0 && p.inventory.selectedSlot != droppingFrom) dropStack(p)
     }
 
     private fun stopRightPadFling() {
@@ -1282,7 +1341,7 @@ object Steamify : ClientModInitializer {
             when (screen) {
                 is GameModeSwitcherScreen -> if (dpadDirs[k].first != 0) cycleGameMode(dpadDirs[k].first)
                 is AbstractContainerScreen<*> -> snapToSlot(screen, dpadDirs[k].first, dpadDirs[k].second)
-                else -> tap(keyboard(dpadKeys[k]))
+                else -> if (!drive { move(it, ScreenDriver.Direction.entries[k]) }) tap(keyboard(dpadKeys[k]))
             }
         }
     }
@@ -1309,7 +1368,7 @@ object Steamify : ClientModInitializer {
 
     internal fun cursorTo(guiX: Double, guiY: Double) {
         val scale = mc.window.screenWidth.toDouble() / mc.window.guiScaledWidth
-        cursor(guiX * scale - mc.mouseHandler.xpos(), guiY * scale - mc.mouseHandler.ypos())
+        cursor(guiX * scale - (mc.mouseHandler as MouseHandlerAccessor).`steamify$xpos`(), guiY * scale - (mc.mouseHandler as MouseHandlerAccessor).`steamify$ypos`())
     }
 
     // Steam reads the controller itself and runs its desktop layout on top of ours
@@ -1554,6 +1613,16 @@ object Steamify : ClientModInitializer {
         return axis(trigger) > if (held[input]) releaseAt else pressAt
     }
 
+    internal fun held(input: Int) = input in held.indices && held[input]
+
+    internal fun stickPosition(right: Boolean): FloatArray {
+        if (pad == 0L) return floatArrayOf(0f, 0f)
+        val x = if (right) SDL_GAMEPAD_AXIS_RIGHTX else SDL_GAMEPAD_AXIS_LEFTX
+        return floatArrayOf(stick(x), stick(x + 1))
+    }
+
+    internal fun padPosition(right: Boolean): FloatArray? = position(if (right) RIGHT_PAD else LEFT_PAD)?.let { floatArrayOf(it.first, it.second) }
+
     // -1..1 per axis, y down. Sticks are raw, before the deadzone. Null for an untouched pad
     private fun position(source: Int): Pair<Float, Float>? = when (source) {
         LEFT_STICK -> axis(SDL_GAMEPAD_AXIS_LEFTX) to axis(SDL_GAMEPAD_AXIS_LEFTY)
@@ -1684,15 +1753,22 @@ object Steamify : ClientModInitializer {
             if (t === rightPad) edgeSpin(t)
             // Lifting out of an edge spin stops it rather than flinging at the spin's speed
             if (t.spinning) t.history.clear()
-            t.history.addLast(if (t.spinning) doubleArrayOf(now.toDouble(), 0.0, 0.0) else doubleArrayOf(now.toDouble(), t.vx, t.vy))
+            // The landing wobble isn't read as movement, so its zero speed mustn't become a quick flick's fling
+            val settled = now - t.since > TOUCH_SETTLE_NS
+            if (t.spinning) t.history.addLast(doubleArrayOf(now.toDouble(), 0.0, 0.0, dt))
+            else if (settled) t.history.addLast(doubleArrayOf(now.toDouble(), t.vx, t.vy, dt))
             while (t.history.size > 1 && now - t.history.first()[0] > 200_000_000) t.history.removeFirst()
             return
         }
         if (t.history.isNotEmpty()) {
-            // The thumb rolling off drags the contact point; fling with the speed from just before that
-            val before = t.history.lastOrNull { now - it[0] >= TOUCH_SETTLE_NS } ?: t.history.first()
-            t.vx = before[1]
-            t.vy = before[2]
+            // The thumb rolling off drags the contact point; fling with the speed from just before that. A flick too
+            // quick to have readings that early flings with all of them. Averaged over time: above the pad's report
+            // rate, frames between two reports read as standing still
+            val before = t.history.filter { now - it[0] >= TOUCH_SETTLE_NS && now - it[0] < TOUCH_SETTLE_NS + FLING_WINDOW_NS }
+                .ifEmpty { t.history }
+            val time = before.sumOf { it[3] }
+            t.vx = if (time > 0) before.sumOf { it[1] * it[3] } / time else 0.0
+            t.vy = if (time > 0) before.sumOf { it[2] * it[3] } / time else 0.0
             t.history.clear()
         }
         val keep = (1 - PAD_FRICTION * Settings.effective(Tune.PAD_FRICTION) / 100.0 * dt).coerceAtLeast(0.0)
@@ -1722,8 +1798,9 @@ object Steamify : ClientModInitializer {
     private fun cursor(dx: Double, dy: Double) {
         if (dx == 0.0 && dy == 0.0) return
         val mouse = mc.mouseHandler
-        val x = (mouse.xpos() + dx).coerceIn(0.0, mc.window.screenWidth - 1.0)
-        val y = (mouse.ypos() + dy).coerceIn(0.0, mc.window.screenHeight - 1.0)
+        val raw = mouse as MouseHandlerAccessor
+        val x = (raw.`steamify$xpos`() + dx).coerceIn(0.0, mc.window.screenWidth - 1.0)
+        val y = (raw.`steamify$ypos`() + dy).coerceIn(0.0, mc.window.screenHeight - 1.0)
         mouse.onMove(window(), x, y, dx, dy)
         // Its motion event repeats the same absolute position, so this doesn't move twice
         SDL_WarpMouseInWindow(window(), x.toFloat(), y.toFloat())

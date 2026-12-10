@@ -16,7 +16,7 @@
   "mixins": ["steamify.mixins.json", "steamify.compat.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "~26.3",
+    "minecraft": "~26.4",
     "java": ">=25",
     "fabric-api": ">=0.165.2",
     "fabric-language-kotlin": ">=1.14.2"

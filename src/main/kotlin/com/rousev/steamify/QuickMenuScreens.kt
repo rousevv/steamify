@@ -267,10 +267,10 @@ class MenuPreview(private val m: QuickMenu, width: Int, private val edit: (Int) 
         return true
     }
 
-    override fun extractWidgetRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
+    override fun extractWidgetRenderState(g: GuiGraphicsExtractor) {
         val slots = slots()
         val (cx, cy) = center()
-        val over = padPick.takeIf { it >= 0 && isFocused } ?: if (isHovered) hovered(mouseX.toDouble(), mouseY.toDouble()) else -1
+        val over = padPick.takeIf { it >= 0 && isFocused } ?: if (isHovered) hovered(g.mouseX().toDouble(), g.mouseY().toDouble()) else -1
         val label = when {
             over < 0 -> null
             slots[over] == null -> Component.translatable("steamify.menu.add").string
@@ -334,10 +334,10 @@ class ItemPickerScreen(private val last: Screen, private val pick: (String?) -> 
         return if (i < shown.size) i else -1
     }
 
-    override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
-        super.extractRenderState(g, mouseX, mouseY, a)
+    override fun extractRenderState(g: GuiGraphicsExtractor) {
+        super.extractRenderState(g)
         g.centeredText(font, title, width / 2, 8, -1)
-        val over = at(mouseX.toDouble(), mouseY.toDouble())
+        val over = at(g.mouseX().toDouble(), g.mouseY().toDouble())
         for (row in 0 until rows) for (column in 0 until cols) {
             val i = (scroll + row) * cols + column
             if (i >= shown.size) break
@@ -347,7 +347,7 @@ class ItemPickerScreen(private val last: Screen, private val pick: (String?) -> 
             if (i == over) HotbarPad.selection(g, x - 1, y - 1)
             g.item(shown[i], x + 3, y + 3)
         }
-        if (over >= 0) g.setTooltipForNextFrame(font, shown[over].hoverName, mouseX, mouseY)
+        if (over >= 0) g.setTooltipForNextFrame(font, shown[over].hoverName, g.mouseX(), g.mouseY())
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {

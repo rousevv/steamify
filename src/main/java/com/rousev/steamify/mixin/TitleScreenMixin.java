@@ -74,20 +74,20 @@ abstract class TitleScreenMixin extends Screen {
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void steamify$draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a, CallbackInfo ci) {
+    private void steamify$draw(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         int noticeHeight = steamify$notice != null ? Math.max(steamify$notice.size() * LINE_HEIGHT, 20) + 2 * GAP : 0;
         int warningHeight = Steamify.steamRunning ? WARNING_HEIGHT : 0;
         int top = steamify$bottom() + GAP;
         if (top + noticeHeight + GAP + warningHeight > height - BOTTOM_MARGIN) top = 2;
         if (steamify$notice != null) {
-            steamify$drawNotice(graphics, top, noticeHeight, mouseX, mouseY, a);
+            steamify$drawNotice(graphics, top, noticeHeight);
             top += noticeHeight + GAP;
         }
         if (Steamify.steamRunning) steamify$drawSteamWarning(graphics, top);
     }
 
     @Unique
-    private void steamify$drawNotice(GuiGraphicsExtractor graphics, int top, int boxHeight, int mouseX, int mouseY, float a) {
+    private void steamify$drawNotice(GuiGraphicsExtractor graphics, int top, int boxHeight) {
         int left = width / 2 - BOX_WIDTH / 2;
         graphics.fill(left, top, left + BOX_WIDTH, top + boxHeight, 0xC0000000);
         int y = top + (boxHeight - steamify$notice.size() * LINE_HEIGHT) / 2 + 1;
@@ -96,7 +96,7 @@ abstract class TitleScreenMixin extends Screen {
             y += LINE_HEIGHT;
         }
         steamify$ok.setPosition(left + BOX_WIDTH - GAP - OK_WIDTH, top + (boxHeight - 20) / 2);
-        steamify$ok.extractRenderState(graphics, mouseX, mouseY, a);
+        steamify$ok.extractRenderState(graphics);
     }
 
     @Unique

@@ -21,5 +21,6 @@ abstract class MouseHandlerMixin {
     @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
     private void steamify$touchKeyboard(long handle, MouseButtonInfo info, int action, CallbackInfo ci) {
         if (Keyboard.getSwallowMouse() && !Steamify.synthetic) ci.cancel();
+        else if (action == 1 && info.isLeftMouse()) Keyboard.clicked();
     }
 }

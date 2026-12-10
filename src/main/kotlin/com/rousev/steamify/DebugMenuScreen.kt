@@ -46,7 +46,7 @@ class DebugMenuScreen : Screen(Component.translatable("steamify.debug.title")) {
     private fun run(m: KeyMapping) {
         onClose()
         val key = InputConstants.getKey(m.saveString())
-        (minecraft.keyboardHandler as KeyboardHandlerInvoker).`steamify$handleDebugKeys`(KeyEvent(key.value, 0, 0))
+        (minecraft.keyboardHandler as KeyboardHandlerInvoker).`steamify$handleDebugKeys`(KeyEvent(key.value, 0, 0, false))
     }
 
     override fun isPauseScreen() = false
